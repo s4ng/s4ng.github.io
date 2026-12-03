@@ -1,7 +1,9 @@
 ---
 import { getCollection } from 'astro:content';
 import Base from '../layouts/Base.astro';
-import { formatListDate, toSlug } from '../lib/utils';
+import SeriesIcon from '../components/SeriesIcon.astro';
+import { formatListDate } from '../lib/utils';
+import { postUrl } from '../lib/series';
 
 const posts = (await getCollection('blog')).sort(
   (a, b) => b.data.date.getTime() - a.data.date.getTime()
@@ -21,9 +23,15 @@ const posts = (await getCollection('blog')).sort(
             datetime={post.data.date.toISOString()}
             class="shrink-0 text-sm tabular-nums text-fg-muted"
           >
-            {formatListDate(post.data.date)}
+            {/* Two-digit year on narrow screens leaves the title more room. */}
+            <span class="sm:hidden">{formatListDate(post.data.date).slice(2)}</span>
+            <span class="hidden sm:inline">{formatListDate(post.data.date)}</span>
           </time>
-          <a href={`/blog/${toSlug(post.id)}/`}>{post.data.title}</a>
+          {/* Icon and title share one line: a line break between them would
+              render as an extra space on top of the icon's margin. */}
+          <a href={postUrl(post)}>
+            {post.data.type === 'series' && <SeriesIcon class="mr-1 -translate-y-0.5 align-middle text-fg-muted" />}{post.data.title}
+          </a>
         </li>
       ))
     }

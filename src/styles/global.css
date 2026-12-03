@@ -202,7 +202,10 @@ samp {
   margin-bottom: 1.4rem;
 }
 .prose .img-half img {
+  display: block;
   max-width: 50%;
+  margin-left: auto;
+  margin-right: auto;
 }
 .prose hr {
   border: none;
@@ -331,4 +334,12 @@ samp {
     font-weight: var(--shiki-dark-font-weight) !important;
     text-decoration: var(--shiki-dark-text-decoration) !important;
   }
+}
+
+/* Theme switch cross-fade (see Header.astro). Only the root snapshot animates;
+   the default 0.25s is a touch abrupt for a full-page colour change. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.4s;
+  animation-timing-function: ease;
 }

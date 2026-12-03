@@ -1,28 +1,115 @@
 ---
 import { getCollection, render } from 'astro:content';
 import Post from '../../layouts/Post.astro';
+import SeriesIcon from '../../components/SeriesIcon.astro';
 import { toSlug, excerpt } from '../../lib/utils';
+import { getSeries, postUrl, partUrl, type Part, type Post as PostEntry } from '../../lib/series';
+
+type Props =
+  | { kind: 'post'; post: PostEntry; parts: Part[] }
+  | { kind: 'part'; post: PostEntry; parts: Part[]; part: Part };
 
 export async function getStaticPaths() {
   const posts = await getCollection('blog');
-  return posts.map((post) => ({
-    params: { slug: toSlug(post.id) },
-    props: { post },
-  }));
+  const series = await getSeries();
+  const partsOf = (post: PostEntry) =>
+    series.find((s) => s.post.id === post.id)?.parts ?? [];
+
+  return [
+    ...posts.map((post) => ({
+      params: { slug: toSlug(post.id) },
+      props: { kind: 'post', post, parts: partsOf(post) },
+    })),
+    ...series.flatMap(({ post, parts }) =>
+      parts.map((part) => ({
+        params: { slug: part.id },
+        props: { kind: 'part', post, parts, part },
+      }))
+    ),
+  ];
 }
 
-const { post } = Astro.props;
-const { Content } = await render(post);
-const description = post.data.description ?? excerpt(post.body);
+const props = Astro.props;
+const { post, parts } = props;
+const isSeries = post.data.type === 'series';
+
+const entry = props.kind === 'part' ? props.part : post;
+const { Content } = await render(entry);
+// An empty excerpt (a cover with no body) would blank the meta description;
+// fall back to the site default instead.
+const description = entry.data.description ?? (excerpt(entry.body ?? '') || undefined);
+
+const index = props.kind === 'part' ? parts.indexOf(props.part) : -1;
+const prev = index > 0 ? parts[index - 1] : undefined;
+const next = index >= 0 ? parts[index + 1] : undefined;
+
+const breadcrumbs = !isSeries
+  ? undefined
+  : props.kind === 'part'
+    ? [
+        { label: '블로그', href: '/' },
+        { label: post.data.title, href: postUrl(post) },
+        { label: props.part.data.title },
+      ]
+    : [{ label: '블로그', href: '/' }, { label: post.data.title }];
 ---
 
-<Post
-  title={post.data.title}
-  description={description}
-  date={post.data.date}
-  tags={post.data.tags}
-  backHref="/"
-  backLabel="블로그"
->
-  <Content />
-</Post>
+{
+  props.kind === 'part' ? (
+    <Post
+      title={props.part.data.title}
+      description={description}
+      breadcrumbs={breadcrumbs}
+      eyebrow={post.data.title}
+    >
+      <Content />
+      <nav
+        slot="after"
+        aria-label="시리즈 이동"
+        class="mt-12 grid grid-cols-2 gap-4 border-t border-border pt-6 text-sm"
+      >
+        <div>
+          {prev && (
+            <a href={partUrl(prev)} class="block text-fg-muted hover:text-fg">
+              <span class="block text-xs">← 이전</span>
+              <span class="text-fg">{prev.data.title}</span>
+            </a>
+          )}
+        </div>
+        <div class="text-right">
+          {next ? (
+            <a href={partUrl(next)} class="block text-fg-muted hover:text-fg">
+              <span class="block text-xs">다음 →</span>
+              <span class="text-fg">{next.data.title}</span>
+            </a>
+          ) : (
+            <a href={postUrl(post)} class="block text-fg-muted hover:text-fg">
+              <span class="block text-xs">시리즈</span>
+              <span class="text-fg">목록으로</span>
+            </a>
+          )}
+        </div>
+      </nav>
+    </Post>
+  ) : (
+    <Post
+      title={post.data.title}
+      description={description}
+      date={post.data.date}
+      tags={post.data.tags}
+      breadcrumbs={breadcrumbs}
+    >
+      {isSeries && <SeriesIcon slot="title-prefix" class="mr-2 -translate-y-1 align-middle text-fg-muted" />}
+      <Content />
+      {isSeries && (
+        <ul slot="after" class="mt-2 space-y-2 leading-normal">
+          {parts.map((part) => (
+            <li>
+              <a href={partUrl(part)}>{part.data.title}</a>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Post>
+  )
+}

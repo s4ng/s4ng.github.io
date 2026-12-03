@@ -1,0 +1,27 @@
+---
+// Stacked-cards mark placed before a series post's title. Two plain rounded
+// rectangles stay crisp at text size, where finer line art turns to mush.
+// Sized in em so it follows the surrounding text.
+interface Props {
+  class?: string;
+}
+const { class: className } = Astro.props;
+---
+
+<svg
+  class:list={['inline-block shrink-0', className]}
+  width="1.05em"
+  height="1.05em"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+  role="img"
+  aria-label="시리즈"
+>
+  <title>시리즈</title>
+  <rect x="8" y="8" width="13" height="13" rx="2"></rect>
+  <path d="M4 16V5a2 2 0 0 1 2-2h11"></path>
+</svg>

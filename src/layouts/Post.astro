@@ -2,25 +2,70 @@
 import Base from './Base.astro';
 import { formatDate } from '../lib/utils';
 
+interface Crumb {
+  label: string;
+  href?: string;
+}
+
 interface Props {
   title: string;
   description?: string;
   date?: Date;
   tags?: string[];
-  backHref: string;
-  backLabel: string;
+  /** Plain posts get a single back link. */
+  backHref?: string;
+  backLabel?: string;
+  /** Series pages show their path instead; the last crumb is the current page. */
+  breadcrumbs?: Crumb[];
+  /** Small line above the title, e.g. which part of a series this is. */
+  eyebrow?: string;
 }
 
-const { title, description, date, tags = [], backHref, backLabel } = Astro.props;
+const {
+  title,
+  description,
+  date,
+  tags = [],
+  backHref = '/',
+  backLabel = '블로그',
+  breadcrumbs,
+  eyebrow,
+} = Astro.props;
 ---
 
 <Base title={title} description={description} type="article" publishedDate={date}>
-  <a href={backHref} class="text-sm text-fg-muted hover:text-fg"
-    >← {backLabel}</a
-  >
+  {
+    breadcrumbs ? (
+      <nav aria-label="breadcrumb" class="text-sm text-fg-muted">
+        <ol class="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+          {breadcrumbs.map((crumb, i) => (
+            <li class="flex items-center gap-1.5">
+              {i > 0 && <span aria-hidden="true">›</span>}
+              {crumb.href ? (
+                <a href={crumb.href} class="text-fg-muted no-underline hover:text-fg">
+                  {crumb.label}
+                </a>
+              ) : (
+                <span aria-current="page" class="text-fg">
+                  {crumb.label}
+                </span>
+              )}
+            </li>
+          ))}
+        </ol>
+      </nav>
+    ) : (
+      <a href={backHref} class="text-sm text-fg-muted hover:text-fg">
+        ← {backLabel}
+      </a>
+    )
+  }
   <article class="mt-6">
     <header class="mb-8">
-      <h1 class="text-3xl font-bold leading-snug text-balance text-fg">{title}</h1>
+      {eyebrow && <p class="mb-2 text-sm text-fg-muted">{eyebrow}</p>}
+      <h1 class="text-3xl font-bold leading-snug text-balance text-fg">
+        <slot name="title-prefix" />{title}
+      </h1>
       {
         (date || tags.length > 0) && (
           <div class="mt-3 flex flex-wrap items-center gap-3 text-sm text-fg-muted">
@@ -35,6 +80,7 @@ const { title, description, date, tags = [], backHref, backLabel } = Astro.props
     <div class="prose">
       <slot />
     </div>
+    <slot name="after" />
   </article>
 </Base>
 
@@ -80,15 +126,23 @@ const { title, description, date, tags = [], backHref, backLabel } = Astro.props
   if (diagrams.length > 0) {
     const { default: mermaid } = await import('mermaid');
     const nodes = Array.from(diagrams);
-    // mermaid.run() replaces the node's text with the rendered SVG, so keep the
-    // source around: a theme switch has to draw the diagram again from scratch.
-    const sources = new Map(nodes.map((node) => [node, node.textContent ?? '']));
+    // Read every source once, before anything is drawn: after that the nodes
+    // hold SVG, and a theme switch has to draw from the original text.
+    const sources = nodes.map((node) => node.textContent ?? '');
     const media = window.matchMedia('(prefers-color-scheme: dark)');
     const isDark = () =>
       (document.documentElement.dataset.theme ??
         (media.matches ? 'dark' : 'light')) === 'dark';
 
-    const render = () => {
+    // mermaid.render() works from the string it is given and never reads the
+    // DOM, unlike mermaid.run(), which parses whatever text the node holds when
+    // it gets to it. A theme switch during a draw could hand run() a
+    // half-drawn SVG and fail with "Syntax error in text". Each pass also
+    // carries a generation number, so a pass that a newer one has overtaken
+    // stops writing.
+    let generation = 0;
+    const render = async () => {
+      const current = ++generation;
       mermaid.initialize({
         startOnLoad: false,
         theme: isDark() ? 'dark' : 'default',
@@ -96,15 +150,25 @@ const { title, description, date, tags = [], backHref, backLabel } = Astro.props
         fontFamily:
           '"Pretendard Variable", Pretendard, ui-sans-serif, system-ui, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif',
       });
-      for (const node of nodes) {
-        node.textContent = sources.get(node)!;
-        node.removeAttribute('data-processed');
+      for (const [i, node] of nodes.entries()) {
+        try {
+          const { svg } = await mermaid.render(`mermaid-${i}-${current}`, sources[i]);
+          if (current !== generation) return;
+          node.innerHTML = svg;
+        } catch (error) {
+          if (current !== generation) return;
+          // Leave the source readable rather than an error graphic.
+          node.textContent = sources[i];
+          console.error('mermaid: diagram', i + 1, 'failed to render', error);
+        }
       }
-      mermaid.run({ nodes });
     };
 
     render();
-    document.addEventListener('themechange', render);
+    document.addEventListener('themechange', (event) => {
+      const done = render();
+      (event as CustomEvent).detail?.waitUntil?.(done);
+    });
     // Follow the system only while the reader has not picked a theme.
     media.addEventListener('change', () => {
       if (!document.documentElement.dataset.theme) render();

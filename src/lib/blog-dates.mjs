@@ -33,7 +33,11 @@ export function blogLastmod() {
   if (!fs.existsSync(BLOG_DIR)) return dates;
 
   for (const file of walk(BLOG_DIR)) {
-    const date = readDate(file);
+    // Series parts carry no date of their own: they share their cover's.
+    const cover = path.join(path.dirname(file), 'index.md');
+    const date =
+      readDate(file) ??
+      (path.basename(file) !== 'index.md' && fs.existsSync(cover) ? readDate(cover) : null);
     if (!date) continue;
 
     const slug = path

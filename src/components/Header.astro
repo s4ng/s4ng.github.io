@@ -1,11 +1,10 @@
 ---
 const path = Astro.url.pathname;
 const isActive = (base: string) =>
-  base === '/' ? path === '/' : path.startsWith(base);
+  base === '/' ? path === '/' || path.startsWith('/blog/') : path.startsWith(base);
 
 const links = [
   { href: '/', label: '블로그', match: '/' },
-  { href: '/study', label: '학습기록', match: '/study' },
   { href: '/info', label: '정보', match: '/info' },
 ];
 ---
@@ -81,19 +80,53 @@ const links = [
   // Toggling always stores an explicit choice; the system preference only
   // decides what the *first* click flips away from.
   const toggle = document.getElementById('theme-toggle');
+  // The view transition applies the new theme asynchronously, so a second
+  // click mid-fade must flip away from the theme already on its way, not the
+  // one still on the root.
+  let pending: string | undefined;
   toggle?.addEventListener('click', () => {
     const root = document.documentElement;
     const current =
+      pending ??
       root.dataset.theme ??
       (window.matchMedia('(prefers-color-scheme: dark)').matches
         ? 'dark'
         : 'light');
     const next = current === 'dark' ? 'light' : 'dark';
-    root.dataset.theme = next;
-    try {
-      localStorage.setItem('theme', next);
-    } catch {}
-    // Anything that renders its own colours (mermaid) re-draws on this.
-    document.dispatchEvent(new CustomEvent('themechange', { detail: next }));
+    pending = next;
+
+    const apply = () => {
+      if (pending === next) pending = undefined;
+      root.dataset.theme = next;
+      try {
+        localStorage.setItem('theme', next);
+      } catch {}
+      // Anything that renders its own colours (mermaid) re-draws on this, and
+      // may hand back a promise through `waitUntil` so the fade's "after"
+      // snapshot is taken once it has finished drawing.
+      const waits: Promise<unknown>[] = [];
+      document.dispatchEvent(
+        new CustomEvent('themechange', {
+          detail: { theme: next, waitUntil: (p: Promise<unknown>) => waits.push(p) },
+        })
+      );
+      return Promise.allSettled(waits);
+    };
+
+    // Cross-fade the whole page between the two themes. A view transition
+    // snapshots before/after, so code blocks and re-drawn mermaid diagrams fade
+    // with everything else instead of each element animating its own colours.
+    // Browsers without it, and readers who asked for less motion, get the
+    // instant switch.
+    const reduceMotion = window.matchMedia(
+      '(prefers-reduced-motion: reduce)'
+    ).matches;
+    if (!document.startViewTransition || reduceMotion) {
+      apply();
+      return;
+    }
+    // Clicking again mid-fade skips the running transition, which rejects its
+    // `ready` promise; that is expected, not an error worth logging.
+    document.startViewTransition(apply).ready.catch(() => {});
   });
 </script>
